@@ -124,6 +124,17 @@ class CoachTests(unittest.TestCase):
         self.coach().review_blunder(QUEEN_FEN, "Qxe5+", "Bc4", 8.73, user_rating=1500)
         self.assertIn("1500", self.requests[0]["messages"][0]["content"])
 
+    def test_verified_engine_lines_are_passed_to_the_coach_payload(self):
+        self.coach().review_blunder(
+            QUEEN_FEN, "Qxe5+", "Bc4", 8.73,
+            best_pv=["Bc4", "Nf6"], reply_pv=["Nxe5"],
+        )
+        system = self.requests[0]["messages"][0]["content"]
+        payload = json.loads(self.requests[0]["messages"][1]["content"])
+        self.assertIn("best_line", system)
+        self.assertEqual(payload["best_line"], ["3. Bc4", "3... Nf6"])
+        self.assertEqual(payload["reply_line"], ["3... Nxe5"])
+
     def test_anthropic_client_uses_messages_api_and_the_requested_model(self):
         review = self.coach("anthropic").review_blunder(QUEEN_FEN, "Qxe5+", "Bc4", 8.73)
         self.assertIn(BOOK_TEXT, review)

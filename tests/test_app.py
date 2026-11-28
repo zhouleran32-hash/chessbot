@@ -382,6 +382,8 @@ class DashboardTests(unittest.TestCase):
     def test_start_screen_loads_games_without_opening_sidebar(self):
         self.config = replace(self.config, review_only=True)
         self.run_app()
+        self.app.radio(key="main_section").set_value("Your games")
+        self.run_app()
         self.assertIn("welcome_username", [item.key for item in self.app.text_input])
         self.app.text_input(key="welcome_username").set_value(" Alice ")
         self.app.button(key="start_review").click()
@@ -396,6 +398,8 @@ class DashboardTests(unittest.TestCase):
     def test_start_screen_can_recover_from_fetch_failure(self):
         self.config = replace(self.config, review_only=True)
         self.fetch.side_effect = ChessDotComTimeoutError("Chess.com timed out. Try again.")
+        self.run_app()
+        self.app.radio(key="main_section").set_value("Your games")
         self.run_app()
         self.assertIn("welcome_username", [item.key for item in self.app.text_input])
         self.app.text_input(key="welcome_username").set_value("Alice")
@@ -412,11 +416,15 @@ class DashboardTests(unittest.TestCase):
     def test_start_screen_opens_primer_without_fetching_games(self):
         self.config = replace(self.config, review_only=True)
         self.run_app()
+        self.app.radio(key="main_section").set_value("Your games")
+        self.run_app()
         self.assertIn("start_primer", [item.key for item in self.app.button])
         self.app.button(key="start_primer").click()
         self.run_app()
         self.assertEqual(self.app.radio(key="main_section").value, "The Soviet Chess Primer")
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "board-setup")
+        self.assertEqual(self.app.session_state["primer_lesson"], "board-setup")
+        self.assertIn("Chapters 1–10", self.text())
+        self.assertNotIn("The board has 64 squares", self.text())
         self.fetch.assert_not_called()
 
     def test_current_rating_loads_on_open_without_fetching_games(self):
@@ -662,6 +670,8 @@ class DashboardTests(unittest.TestCase):
         self.config = replace(self.config, chess_com_username="player", user_rating=564, review_only=True)
         self.fetch.return_value = [game(2, white_username="player", white_rating=590)]
         self.run_app()
+        self.app.radio(key="main_section").set_value("Your games")
+        self.run_app()
         self.assertEqual(self.app.text_input(key="username").value, "player")
         self.assertEqual(self.app.number_input(key="user_rating").value, 564)
         self.button("Fetch Games").click()
@@ -676,25 +686,14 @@ class DashboardTests(unittest.TestCase):
     def test_primer_teaches_all_three_chapters_and_game_review_stays_available(self):
         self.config = replace(self.config, review_only=True, chess_com_username="player", user_rating=564)
         self.run_app()
-        self.assertEqual(self.app.radio(key="main_section").value, "Your games")
+        self.assertEqual(self.app.radio(key="main_section").value, "Today")
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
-        options = list(self.app.selectbox(key="primer_lesson").options)
-        self.assertTrue(any("The board and the armies" in option for option in options))
-        self.assertEqual(set(options), {item.title for item in lessons() if item.chapter == 1})
-        self.app.selectbox(key="primer_chapter").select(3)
+        self.assertIn("Chapters 1–10", self.text())
+        self.assertNotIn("The board has 64 squares", self.text())
+        self.app.session_state["primer_lesson"] = "board-setup"
+        self.app.session_state["primer_screen"] = "play"
         self.run_app()
-        self.assertEqual(set(self.app.selectbox(key="primer_lesson").options), {item.title for item in lessons() if item.chapter == 3})
-        self.app.selectbox(key="primer_lesson").select("counterplan")
-        self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "counterplan")
-        self.app.selectbox(key="primer_chapter").select(1)
-        self.run_app()
-        self.assertIn("The board and the armies", self.text())
-        self.assertIn("Or choose the move by name", self.text())
-        self.button("Next").click()
-        self.run_app()
-        self.assertIn("Queens stand on d1", self.text())
         self.button("e4").click()
         self.run_app()
         self.assertIn("The king starts on e1", self.text())
@@ -704,6 +703,11 @@ class DashboardTests(unittest.TestCase):
         self.run_app()
         self.assertIn("You played e4.", self.text())
         self.assertIn("The king starts on e1", self.text())
+        self.button("Map").click()
+        self.run_app()
+        self.app.button(key="primer-chapter-3").click()
+        self.run_app()
+        self.assertIn("41 boards", self.text())
         self.app.radio(key="main_section").set_value("Your games")
         self.run_app()
         self.button("Fetch Games").click()
@@ -715,7 +719,8 @@ class DashboardTests(unittest.TestCase):
         self.run_app()
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
-        self.app.selectbox(key="primer_lesson").select("promotion")
+        self.app.session_state["primer_lesson"] = "promotion"
+        self.app.session_state["primer_screen"] = "play"
         self.run_app()
 
         def click_square(square):
@@ -737,7 +742,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_black_underpromotion_waits_for_choice_then_saves_the_correct_move(self):
         from core.primer_progress import LearningProgress
-        self.config = replace(self.config, review_only=True, chess_com_username="Alice")
+        self.config = replace(self.config, review_only=True, chess_com_username="Alice", user_rating=2000)
         store = LearningProgress(self.config.sqlite_path.parent / "primer.sqlite3", "Alice")
         store.bookmark("ch8-rook-v-pawn")
         self.run_app()
@@ -765,84 +770,66 @@ class DashboardTests(unittest.TestCase):
         self.run_app()
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
-        self.app.selectbox(key="worked_app-more-11").select(1)
-        self.run_app()
-        for _ in range(3):
-            self.app.button(key="example_next_app-more-11_1").click()
-            self.run_app()
-        self.assertEqual(self.app.session_state["example_app-more-11_1"], 3)
-        self.app.radio(key="main_section").set_value("Your games")
-        self.run_app()
-        self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
-        self.run_app()
-        self.assertEqual(self.app.selectbox(key="worked_app-more-11").value, 1)
-        self.assertIn("Position 4 of 34", self.text())
+        self.assertEqual(self.app.session_state["primer_lesson"], "app-more-11")
         self.app.button(key="primer_previous_lesson").click()
         self.run_app()
         self.app.button(key="primer_next_lesson").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="worked_app-more-11").value, 1)
-        self.assertIn("Position 4 of 34", self.text())
+        self.assertEqual(self.app.session_state["primer_lesson"], "app-more-11")
         self.app.text_input(key="username").set_value("Bob")
         self.button("Fetch Games").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="worked_app-more-11").value, 0)
-        self.assertEqual(self.app.session_state["example_app-more-11_0"], 0)
+        self.assertEqual(self.app.session_state["primer_lesson"], "app-more-11")
+        self.assertIsNone(self.app.session_state["primer_board_fen"])
 
     def test_new_chapters_are_navigable_and_their_saved_place_is_restored(self):
         from core.primer_progress import LearningProgress
-        self.config = replace(self.config, review_only=True, chess_com_username="player")
+        self.config = replace(self.config, review_only=True, chess_com_username="player", user_rating=2000)
         store = LearningProgress(self.config.sqlite_path.parent / "primer.sqlite3", "player")
         store.bookmark("ch7-queen")
         self.run_app()
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_chapter").value, 7)
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "ch7-queen")
+        self.assertEqual(self.app.session_state["primer_chapter"], 7)
+        self.assertEqual(self.app.session_state["primer_lesson"], "ch7-queen")
         self.assertIn("printed pages 247–248", self.text())
-        self.app.button(key="example_next_ch7-queen_0").click()
-        self.run_app()
-        self.assertIn("blocks the h5–f7 diagonal", self.text())
         self.button("g6").click()
         self.run_app()
         self.assertIn("board", store.passed("ch7-queen"))
+        self.button("Map").click()
+        self.run_app()
         for chapter in (4, 5, 6, 7):
-            self.app.selectbox(key="primer_chapter").select(chapter)
+            self.app.button(key=f"primer-chapter-{chapter}").click()
             self.run_app()
-            self.assertEqual(set(self.app.selectbox(key="primer_lesson").options), {item.title for item in lessons() if item.chapter == chapter})
-            self.assertIn("Book reference: printed pages", self.text())
-            self.assertEqual([tab.label for tab in self.app.tabs], ["Learn", "Worked examples", "Practice", "Review"])
-        self.assertIn("chapters 1–10", self.text())
+            self.assertIn("boards", self.text())
+        self.assertIn("Chapters 1–10", self.text())
         self.assertIn("and the appendix", self.text())
         self.assertNotIn("appendix is not yet taught", self.text())
         self.assertNotIn("Chapters 11–10", self.text())
 
     def test_appendix_is_named_navigable_and_remembers_practice(self):
         from core.primer_progress import LearningProgress
-        self.config = replace(self.config, review_only=True, chess_com_username="player")
+        self.config = replace(self.config, review_only=True, chess_com_username="player", user_rating=2000)
         store = LearningProgress(self.config.sqlite_path.parent / "primer.sqlite3", "player")
         store.record("board-setup", "board", True)
         store.bookmark("app-introduction")
         self.run_app()
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_chapter").value, 11)
+        self.assertEqual(self.app.session_state["primer_chapter"], 11)
         self.assertIn("Appendix · Chess compositions", self.text())
         self.assertNotIn("Chapter 11", self.text())
         self.assertIn("printed pages 377–378", self.text())
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "app-introduction")
-        self.app.button(key="example_next_app-introduction_0").click()
-        self.run_app()
-        self.assertIn("queen retreats to d7", self.text())
+        self.assertEqual(self.app.session_state["primer_lesson"], "app-introduction")
         self.button("Qd7").click()
         self.run_app()
         self.assertIn("board", store.passed("app-introduction"))
         self.app.button(key="primer_previous_lesson").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_chapter").value, 10)
+        self.assertEqual(self.app.session_state["primer_chapter"], 10)
         self.app.button(key="primer_next_lesson").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "app-introduction")
+        self.assertEqual(self.app.session_state["primer_lesson"], "app-introduction")
         self.assertIn("board", store.passed("board-setup"))
 
     def test_appendix_collections_filter_lessons_and_follow_cross_group_navigation(self):
@@ -850,19 +837,21 @@ class DashboardTests(unittest.TestCase):
         self.run_app()
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
-        self.app.selectbox(key="primer_chapter").select(11)
+        self.app.button(key="primer-chapter-11").click()
         self.run_app()
-        self.app.selectbox(key="primer_collection").select("Two-move problems")
+        self.app.button(key="primer-collection-Two-move problems").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "app-two-01")
-        self.assertTrue(all("Two-mover" in option for option in self.app.selectbox(key="primer_lesson").options))
+        self.app.session_state["primer_lesson"] = "app-two-01"
+        self.app.session_state["primer_screen"] = "play"
+        self.run_app()
+        self.assertEqual(self.app.session_state["primer_lesson"], "app-two-01")
         self.app.button(key="primer_previous_lesson").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "app-study-method")
-        self.assertEqual(self.app.selectbox(key="primer_collection").value, "Getting started")
+        self.assertEqual(self.app.session_state["primer_lesson"], "app-study-method")
+        self.assertEqual(self.app.session_state["primer_collection"], "Getting started")
         self.app.button(key="primer_next_lesson").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_collection").value, "Two-move problems")
+        self.assertEqual(self.app.session_state["primer_collection"], "Two-move problems")
 
     def test_complete_appendix_collections_and_last_study_save_progress(self):
         from core.primer_progress import LearningProgress
@@ -870,23 +859,21 @@ class DashboardTests(unittest.TestCase):
         self.run_app()
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
-        self.app.selectbox(key="primer_chapter").select(11)
+        self.app.button(key="primer-chapter-11").click()
         self.run_app()
         for label, count in (
             ("Getting started", 8), ("Two-move problems", 20),
             ("Three-move problems", 20), ("Longer problems", 15),
             ("Winning studies", 32), ("Drawing studies", 11),
         ):
-            self.app.selectbox(key="primer_collection").select(label)
+            self.app.button(key=f"primer-collection-{label}").click()
             self.run_app()
-            self.assertEqual(len(self.app.selectbox(key="primer_lesson").options), count)
-            self.assertIn("Book reference: printed pages", self.text())
-        self.app.selectbox(key="primer_lesson").select("app-draw-11")
+            self.assertIn(f"{count} boards", self.text())
+        self.app.session_state["primer_lesson"] = "app-draw-11"
+        self.app.session_state["primer_screen"] = "play"
         self.run_app()
         self.assertTrue(self.app.button(key="primer_next_lesson").disabled)
-        self.app.button(key="example_next_app-draw-11_0").click()
-        self.run_app()
-        self.assertIn("1. Ne3", self.text())
+        self.assertIn("Book reference: printed pages", self.text())
         self.button("Ne3").click()
         self.run_app()
         store = LearningProgress(self.config.sqlite_path.parent / "primer.sqlite3", "player")
@@ -894,10 +881,10 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(store.last_lesson(), "app-draw-11")
         self.app.button(key="primer_previous_lesson").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "app-draw-10")
+        self.assertEqual(self.app.session_state["primer_lesson"], "app-draw-10")
         self.app.button(key="primer_next_lesson").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "app-draw-11")
+        self.assertEqual(self.app.session_state["primer_lesson"], "app-draw-11")
         self.app.radio(key="main_section").set_value("Your games")
         self.run_app()
         self.button("Fetch Games").click()
@@ -905,30 +892,28 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(self.analysis_calls)
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "app-draw-11")
+        self.assertEqual(self.app.session_state["primer_lesson"], "app-draw-11")
 
     def test_part_two_bookmark_replay_practice_and_chapter_navigation(self):
         from core.primer_progress import LearningProgress
-        self.config = replace(self.config, review_only=True, chess_com_username="player")
+        self.config = replace(self.config, review_only=True, chess_com_username="player", user_rating=2000)
         store = LearningProgress(self.config.sqlite_path.parent / "primer.sqlite3", "player")
         store.bookmark("ch10-symmetry")
         self.run_app()
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_chapter").value, 10)
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "ch10-symmetry")
-        self.app.button(key="example_next_ch10-symmetry_0").click()
-        self.run_app()
-        self.assertIn("immediately copies the capture", self.text())
+        self.assertEqual(self.app.session_state["primer_chapter"], 10)
+        self.assertEqual(self.app.session_state["primer_lesson"], "ch10-symmetry")
+        self.assertIn("Book reference: printed pages", self.text())
         self.button("d6").click()
         self.run_app()
         self.assertIn("board", store.passed("ch10-symmetry"))
+        self.button("Map").click()
+        self.run_app()
         for chapter in (8, 9, 10):
-            self.app.selectbox(key="primer_chapter").select(chapter)
+            self.app.button(key=f"primer-chapter-{chapter}").click()
             self.run_app()
-            self.assertEqual(set(self.app.selectbox(key="primer_lesson").options), {item.title for item in lessons() if item.chapter == chapter})
-            self.assertIn("Book reference: printed pages", self.text())
-            self.assertEqual([tab.label for tab in self.app.tabs], ["Learn", "Worked examples", "Practice", "Review"])
+            self.assertIn("boards", self.text())
         self.assertIn("board", store.passed("ch10-symmetry"))
 
     def test_primer_guide_shows_book_pages_replays_examples_and_saves_checked_answers(self):
@@ -947,28 +932,17 @@ class DashboardTests(unittest.TestCase):
         self.run_app()
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
+        self.app.session_state["primer_lesson"] = "board-setup"
+        self.app.session_state["primer_screen"] = "play"
+        self.run_app()
         self.assertIn("Book reference: printed pages 13–14", self.text())
-        self.assertIn("Why safety matters", self.text())
-        self.assertFalse(any(slider.label == "Move through the example" for slider in self.app.slider))
-        self.assertTrue(self.app.button(key="example_previous_board-setup_0").disabled)
-        for _ in range(3):
-            self.app.button(key="example_next_board-setup_0").click()
-            self.run_app()
-        self.assertIn("The knight attacks e5.", self.text())
-        self.assertTrue(self.app.button(key="example_next_board-setup_0").disabled)
-        self.app.button(key="example_previous_board-setup_0").click()
+        self.assertNotIn("Why safety matters", self.text())
+        self.button("e4").click()
         self.run_app()
-        self.assertIn("Black contests the center.", self.text())
-        self.assertFalse(self.app.button(key="example_next_board-setup_0").disabled)
-        self.app.radio(key="concept_choice_board-setup_king-safety").set_value(1)
-        self.run_app()
-        self.app.button(key="concept_check_board-setup_king-safety").click()
+        self.button("No").click()
         self.run_app()
         self.assertIn("The king must always stay safe", self.text())
-        self.app.radio(key="concept_choice_board-setup_king-safety").set_value(0)
-        self.run_app()
-        self.assertNotIn("The king must always stay safe", self.text())
-        self.assertIn("Check your changed answer", self.text())
+        self.assertIn("Examine enemy attacks before moving your king.", self.text())
         from core.primer_progress import LearningProgress
         saved = LearningProgress(self.config.sqlite_path.parent / "primer.sqlite3", "player")
         self.assertIn("concept:king-safety", saved.passed("board-setup"))
@@ -996,25 +970,132 @@ class DashboardTests(unittest.TestCase):
         self.run_app()
         self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "rook")
+        self.assertEqual(self.app.session_state["primer_lesson"], "rook")
+        from core.study_plan import choice_label
         rook = next(item for item in lessons() if item.id == "rook")
-        self.button(next(choice.san for choice in rook.choices if choice.correct)).click()
+        self.button(choice_label(next(choice.san for choice in rook.choices if choice.correct))).click()
         self.run_app()
         self.assertTrue(self.app.session_state["primer_board_fen"])
         self.app.text_input(key="username").set_value(" Bob ")
         self.button("Fetch Games").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "queen-mates")
-        self.assertEqual(self.app.selectbox(key="primer_chapter").value, 2)
+        self.assertEqual(self.app.session_state["primer_lesson"], "queen-mates")
+        self.assertEqual(self.app.session_state["primer_chapter"], 2)
         self.assertIsNone(self.app.session_state["primer_board_fen"])
-        self.button("Qg7#").click()
+        self.button("Qg7").click()
         self.run_app()
         self.assertIn("board", bob.passed("queen-mates"))
         self.assertNotIn("board", alice.passed("queen-mates"))
         self.app.text_input(key="username").set_value("Alice")
         self.button("Fetch Games").click()
         self.run_app()
-        self.assertEqual(self.app.selectbox(key="primer_lesson").value, "rook")
+        self.assertEqual(self.app.session_state["primer_lesson"], "rook")
+
+    def test_today_play_opens_the_next_board(self):
+        self.config = replace(self.config, review_only=True, chess_com_username="player")
+        self.run_app()
+        self.app.session_state["nav_target"] = "First board"
+        self.app.session_state["path_level"] = "square-name"
+        self.run_app()
+        self.assertEqual(self.app.radio(key="main_section").value, "First board")
+
+    def test_first_board_hides_bullets_until_the_square_is_named(self):
+        self.config = replace(self.config, review_only=True, chess_com_username="player")
+        self.run_app()
+        self.app.radio(key="main_section").set_value("First board")
+        self.run_app()
+        self.assertIn("Sixteen short boards", self.text())
+        self.assertNotIn("Which square is the white pawn on?", self.text())
+        self.app.session_state["path_level"] = "square-name"
+        self.run_app()
+        self.assertIn("Which square is the white pawn on?", self.text())
+        self.assertNotIn("Files run from a to h, left to right.", self.text())
+        self.button("e4").click()
+        self.run_app()
+        self.assertIn("The pawn is on e4.", self.text())
+        self.assertIn("Files run from a to h, left to right.", self.text())
+
+    def test_primer_study_notes_and_worked_examples_replay_can_be_opened(self):
+        self.config = replace(self.config, review_only=True, chess_com_username="player")
+        guide = {
+            "pages": (13, 14), "goals": ("Keep the king safe.",),
+            "sections": ({"title": "Why safety matters", "body": "A king cannot move to an attacked square."},),
+            "examples": ({"title": "Develop with a purpose", "fen": chess.STARTING_FEN, "moves": ("e4", "e5", "Nf3"), "notes": ("Start.", "White takes space.", "Black contests the center.", "The knight attacks e5.")},),
+            "pitfalls": ("Checking is not always checkmate.",),
+            "checks": ({"id": "king-safety", "prompt": "May your king move into check?", "options": (
+                {"text": "Yes", "correct": False, "explanation": "Moving into check is illegal."},
+                {"text": "No", "correct": True, "explanation": "The king must always stay safe."},
+            )},), "recap": ("Examine enemy attacks before moving your king.",),
+        }
+        self.stack.enter_context(patch("core.primer_ui.guide_for", return_value=guide))
+        self.run_app()
+        self.app.radio(key="main_section").set_value("The Soviet Chess Primer")
+        self.run_app()
+        self.app.session_state["primer_lesson"] = "board-setup"
+        self.app.session_state["primer_screen"] = "play"
+        self.run_app()
+        self.assertNotIn("Why safety matters", self.text())
+        self.app.button(key="primer_toggle_guide").click()
+        self.run_app()
+        self.assertIn("Why safety matters", self.text())
+        self.assertIn("Keep the king safe.", self.text())
+        self.assertIn("Develop with a purpose", self.text())
+        for _ in range(3):
+            self.app.button(key="primer_example_next_board-setup_0").click()
+            self.run_app()
+        self.assertIn("The knight attacks e5.", self.text())
+        self.app.button(key="primer_example_previous_board-setup_0").click()
+        self.run_app()
+        self.assertIn("Black contests the center.", self.text())
+
+    def test_game_analysis_persists_in_sqlite_across_sessions(self):
+        self.fetch_games()
+        self.choose()
+        self.assertEqual(len(self.analysis_calls), 1)
+        fresh = AppTest.from_file(str(ROOT / "app.py"), default_timeout=15)
+        fresh.session_state["review_detail"] = "Key mistakes"
+        fresh.run()
+        fresh.text_input(key="username").set_value("Alice")
+        next(button for button in fresh.button if button.label == "Fetch Games").click()
+        fresh.run()
+        fresh.selectbox(key="selected_game").select(game(2)["game_url"])
+        fresh.run()
+        self.assertEqual(list(fresh.exception), [])
+        self.assertEqual(len(self.analysis_calls), 1)
+
+    def test_custom_pgn_loads_and_reviews_without_chess_com_fetch(self):
+        self.config = replace(self.config, review_only=True)
+        self.run_app()
+        self.app.radio(key="main_section").set_value("Your games")
+        self.run_app()
+        self.app.text_area(key="welcome_pgn_text").set_value(PGN)
+        self.app.button(key="welcome_load_pgn").click()
+        self.run_app()
+        self.fetch.assert_not_called()
+        self.assertEqual(len(self.analysis_calls), 1)
+        self.assertIn("Nxe5", self.text())
+
+    def test_today_own_game_handles_promotion_and_back_resets_state(self):
+        self.config = replace(self.config, review_only=True, chess_com_username="player")
+        self.run_app()
+        self.app.session_state["today_game"] = {
+            "fen": "7k/4P3/6K1/8/8/8/8/8 w - - 0 1",
+            "best": "e8=Q#",
+            "played": "Kf7",
+            "category": "tactical_oversight",
+            "orientation": "white",
+        }
+        self.app.session_state["today_game_promotion"] = ("e7", "e8")
+        self.run_app()
+        self.app.button(key="today-promo-q").click()
+        self.run_app()
+        self.assertEqual(self.app.session_state["today_game_reply"], "e8=Q#")
+        self.assertIn("That is the better move.", self.text())
+        self.app.button(key="today-game-back").click()
+        self.run_app()
+        self.assertIsNone(self.app.session_state["today_game"])
+        self.assertIsNone(self.app.session_state["today_game_reply"])
+        self.assertIsNone(self.app.session_state["today_game_promotion"])
 
 
 if __name__ == "__main__":

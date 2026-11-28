@@ -80,7 +80,7 @@ class GameAnalyzer:
             "STOCKFISH_PATH to the executable, or pass stockfish_path explicitly."
         )
         try:
-            executable = shutil.which(os.path.expanduser(os.fspath(candidate)))
+            executable = self._resolve_executable(candidate)
             if executable is None:
                 raise EngineUnavailableError(guidance)
             try:
@@ -475,6 +475,24 @@ class GameAnalyzer:
             if best_move is None or (score > best_score if maximizing else score < best_score):
                 best_score, best_move = score, move
         return int(best_score), best_move
+
+    @staticmethod
+    def _resolve_executable(candidate: str | Path) -> str | None:
+        raw = os.fspath(candidate)
+        found = shutil.which(os.path.expanduser(raw))
+        if found is not None:
+            return found
+        if raw == "stockfish":
+            for fallback in (
+                "/opt/homebrew/bin/stockfish",
+                "/usr/local/bin/stockfish",
+                "/usr/games/stockfish",
+                "/usr/bin/stockfish",
+            ):
+                found = shutil.which(fallback)
+                if found is not None:
+                    return found
+        return None
 
     def close(self) -> None:
         """Release the engine process. Safe to call more than once."""

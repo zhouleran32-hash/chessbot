@@ -193,7 +193,13 @@ def step_svg(step: Step, orientation: str) -> str:
         for src, dst, color in step.arrows
     ]
     side = chess.WHITE if orientation == "white" else chess.BLACK
-    return chess.svg.board(board, arrows=arrows, orientation=side, size=400)
+    return chess.svg.board(
+        board,
+        arrows=arrows,
+        orientation=side,
+        size=400,
+        colors={"square light": "#F0D9B5", "square dark": "#B58863"},
+    )
 
 
 def _lesson(spec: dict) -> Lesson:

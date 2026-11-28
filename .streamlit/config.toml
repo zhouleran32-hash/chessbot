@@ -1,33 +1,33 @@
 [theme]
-base = "dark"
-primaryColor = "#4F815B"
-backgroundColor = "#151D18"
-secondaryBackgroundColor = "#222D25"
-textColor = "#F0EEE5"
-linkColor = "#AAD3AC"
-borderColor = "#3D4B40"
-codeBackgroundColor = "#202B23"
+base = "light"
+primaryColor = "#1668B8"
+backgroundColor = "#EDECE9"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#262421"
+linkColor = "#1668B8"
+borderColor = "#DDDAD3"
+codeBackgroundColor = "#F3F1EC"
 font = "sans-serif"
-headingFont = "serif"
-baseFontSize = 16
-headingFontSizes = ["3.1rem", "1.8rem", "1.45rem", "1.15rem", "1rem", "0.9rem"]
-headingFontWeights = [600, 600, 600, 600, 600, 600]
-greenColor = "#89B790"
-greenBackgroundColor = "#233F2C"
-greenTextColor = "#B8DDB9"
-dataframeHeaderBackgroundColor = "#26382C"
-dataframeBorderColor = "#3D4B40"
-baseRadius = "0.75rem"
+headingFont = "sans-serif"
+baseFontSize = 15
+headingFontSizes = ["2.05rem", "1.4rem", "1.15rem", "1.02rem", "0.95rem", "0.875rem"]
+headingFontWeights = [650, 600, 600, 600, 600, 600]
+greenColor = "#3D6B14"
+greenBackgroundColor = "#EEF6E6"
+greenTextColor = "#2E540D"
+dataframeHeaderBackgroundColor = "#F4F2EE"
+dataframeBorderColor = "#DDDAD3"
+baseRadius = "0.5rem"
 showWidgetBorder = true
 showSidebarBorder = true
-paddingTop = "1.5rem"
+paddingTop = "1.2rem"
 paddingBottom = "2.5rem"
 
 [theme.sidebar]
-backgroundColor = "#101712"
-secondaryBackgroundColor = "#1D2920"
-borderColor = "#354139"
-primaryColor = "#4F815B"
+backgroundColor = "#E4E2DC"
+secondaryBackgroundColor = "#F5F4F0"
+borderColor = "#D2CFC7"
+primaryColor = "#1668B8"
 
 [browser]
 gatherUsageStats = false

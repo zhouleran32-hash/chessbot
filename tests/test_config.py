@@ -14,7 +14,13 @@ class ConfigTests(unittest.TestCase):
             config = load_config()
         self.assertEqual(config.chess_com_username, "player")
         self.assertEqual(config.user_rating, 564)
+        self.assertEqual(config.openai_model, "gpt-4o")
         self.assertTrue(config.review_only)
+
+    @patch("core.config.load_dotenv")
+    def test_openai_model_can_be_configured(self, dotenv):
+        with patch.dict(os.environ, {"OPENAI_MODEL": " gpt-4o-mini "}, clear=True):
+            self.assertEqual(load_config().openai_model, "gpt-4o-mini")
 
     @patch("core.config.load_dotenv")
     def test_invalid_ratings_fall_back_and_full_dashboard_can_be_restored(self, dotenv):

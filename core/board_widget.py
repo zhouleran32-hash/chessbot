@@ -27,38 +27,40 @@ _CSS = """
 .frame {
   box-sizing: border-box;
   width: 100%;
-  max-width: 560px;
+  max-width: 540px;
   margin-inline: auto;
-  padding: 10px;
+  padding: 12px;
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
+  grid-template-columns: 22px minmax(0, 1fr);
   grid-template-areas: "ranks board" ". files";
-  gap: 4px;
+  gap: 5px;
   align-items: stretch;
-  border: 1px solid var(--st-border-color, #39463d);
-  border-radius: 14px;
-  background: var(--st-secondary-background-color, #202925);
-  color: var(--st-text-color, #ecebdc);
+  border: 1px solid #d5d1c8;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #262421;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
 }
 .frame.with-bar {
-  grid-template-columns: 12px 24px minmax(0, 1fr);
+  grid-template-columns: 10px 22px minmax(0, 1fr);
   grid-template-areas: "bar ranks board" ". . files";
   column-gap: 8px;
 }
-#bar { grid-area: bar; width: 12px; border-radius: 6px; background: #131b17; display: none; flex-direction: column-reverse; overflow: hidden; }
+#bar { grid-area: bar; width: 10px; border-radius: 5px; background: #262421; display: none; flex-direction: column-reverse; overflow: hidden; border: 1px solid #c9c4ba; }
 #bar.show { display: flex; }
-#bar i { display: block; width: 100%; background: #e9e6d5; }
+#bar i { display: block; width: 100%; background: #f5f3ee; }
 .board-axis {
   display: grid;
   min-width: 0;
   min-height: 0;
-  color: var(--st-text-color, #ecebdc);
-  font: 700 14px / 1 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #6b6760;
+  font: 600 12px / 1 ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0.03em;
   user-select: none;
 }
 .board-axis span { display: flex; align-items: center; justify-content: center; }
 #rank-labels { grid-area: ranks; grid-template-rows: repeat(8, minmax(0, 1fr)); }
-#file-labels { grid-area: files; grid-template-columns: repeat(8, minmax(0, 1fr)); height: 24px; }
+#file-labels { grid-area: files; grid-template-columns: repeat(8, minmax(0, 1fr)); height: 20px; }
 #board {
   grid-area: board;
   min-width: 0;
@@ -66,18 +68,18 @@ _CSS = """
   aspect-ratio: 1;
   align-self: flex-start;
   position: relative;
-  border-radius: 5px;
+  border-radius: 4px;
   overflow: hidden;
-  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
 }
 #board cg-container, #board cg-board { width: 100% !important; height: 100% !important; }
 #board cg-board {
-  background-color: #e9e6d5;
-  background-image: conic-gradient(#849781 25%, #e9e6d5 0 50%, #849781 0 75%, #e9e6d5 0);
+  background-color: #f0d9b5;
+  background-image: conic-gradient(#b58863 25%, #f0d9b5 0 50%, #b58863 0 75%, #f0d9b5 0);
   background-size: 25% 25%;
 }
-#board square.last-move { background-color: rgba(232, 188, 92, 0.46); }
-#board square.selected { background-color: rgba(70, 151, 177, 0.50); }
+#board square.last-move { background-color: rgba(155, 199, 0, 0.41); }
+#board square.selected { background-color: rgba(22, 104, 184, 0.40); }
 #board square.check { background: radial-gradient(ellipse at center, #e4504d 0%, rgba(211, 64, 63, 0.85) 35%, rgba(211, 64, 63, 0) 75%); }
 """
 

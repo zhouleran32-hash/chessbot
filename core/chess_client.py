@@ -3,11 +3,15 @@
 API reference: https://www.chess.com/news/view/published-data-api
 """
 
+import hashlib
+import io
 import re
 import sys
 from datetime import datetime, timezone
 from urllib.parse import quote
 
+import chess
+import chess.pgn
 import requests
 
 
@@ -257,6 +261,72 @@ class ChessDotComClient:
             return normalized
         except (KeyError, TypeError, ValueError, OverflowError, OSError):
             return None
+
+
+def parse_pgn_game(pgn_text: str, user_color: str = "white") -> dict:
+    """Parse a custom PGN string into the normalized game record used in Game Review."""
+    if not isinstance(user_color, str) or user_color.strip().lower() not in {"white", "black"}:
+        raise ValueError("user_color must be 'white' or 'black'")
+    color = user_color.strip().lower()
+    if not isinstance(pgn_text, str) or not pgn_text.strip():
+        raise ValueError("Paste a PGN game containing legal moves.")
+    cleaned = pgn_text.strip()
+    try:
+        game = chess.pgn.read_game(io.StringIO(cleaned))
+    except ValueError as exc:
+        raise ValueError(f"Could not parse the PGN: {exc}") from exc
+    if game is None or game.errors or not game.variations:
+        raise ValueError("PGN is empty, malformed, or contains illegal moves.")
+    board = game.board()
+    if not board.is_valid():
+        raise ValueError("PGN contains an invalid starting position.")
+    for move in game.mainline_moves():
+        if move not in board.legal_moves:
+            raise ValueError("PGN contains an illegal or null move.")
+        board.push(move)
+
+    headers = game.headers
+    white = (headers.get("White") or "White").strip() or "White"
+    black = (headers.get("Black") or "Black").strip() or "Black"
+    raw_result = (headers.get("Result") or "*").strip()
+    if raw_result == "1-0":
+        result = "win" if color == "white" else "loss"
+    elif raw_result == "0-1":
+        result = "win" if color == "black" else "loss"
+    elif raw_result in {"1/2-1/2", "½-½"}:
+        result = "draw"
+    else:
+        result = "unfinished"
+
+    def _elo(key: str) -> int | None:
+        raw = headers.get(key, "").strip()
+        return int(raw) if raw.isdigit() and int(raw) > 0 else None
+
+    date_text = (headers.get("UTCDate") or headers.get("Date") or "").strip()
+    time_text = (headers.get("UTCTime") or "00:00:00").strip()
+    played_at = None
+    if date_text and "?" not in date_text:
+        for fmt, value in (("%Y.%m.%d %H:%M:%S", f"{date_text} {time_text}"), ("%Y.%m.%d", date_text)):
+            try:
+                played_at = datetime.strptime(value, fmt).replace(tzinfo=timezone.utc).isoformat()
+                break
+            except ValueError:
+                continue
+    if played_at is None:
+        played_at = datetime.now(timezone.utc).isoformat()
+
+    digest = hashlib.sha256(f"{color}:{cleaned}".encode("utf-8")).hexdigest()[:16]
+    return {
+        "game_url": f"pgn:{digest}",
+        "played_at": played_at,
+        "white_username": white,
+        "white_rating": _elo("WhiteElo"),
+        "black_username": black,
+        "black_rating": _elo("BlackElo"),
+        "user_color": color,
+        "result": result,
+        "pgn": cleaned,
+    }
 
 
 if __name__ == "__main__":

@@ -226,6 +226,13 @@ class EngineSetupTests(unittest.TestCase):
                     self.assertFalse(analyzer.is_mock)
                 self.assertEqual(factory.call_args.args[0], sys.executable)
 
+    def test_default_stockfish_checks_standard_install_locations(self):
+        with patch("core.analyzer.shutil.which", side_effect=[None, "/opt/homebrew/bin/stockfish"]):
+            self.assertEqual(GameAnalyzer._resolve_executable("stockfish"), "/opt/homebrew/bin/stockfish")
+        with patch("core.analyzer.shutil.which", return_value=None) as which:
+            self.assertIsNone(GameAnalyzer._resolve_executable("missing-stockfish"))
+            which.assert_called_once()
+
     def test_invalid_limits_are_rejected_before_starting_engine(self):
         with patch("core.analyzer.chess.engine.SimpleEngine.popen_uci") as factory:
             for kwargs in (

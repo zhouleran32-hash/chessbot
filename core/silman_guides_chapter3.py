@@ -16,7 +16,7 @@ GUIDES = {
             "Kd3.",
             "Kd6.",
             "Kd4. The kings are now one square apart. Same idea as close opposition.",
-        )),),
+        ), allow_insufficient_material=True),),
         ("Leaving the file. Black then faces you on the new file.",),
         (check("count", "Six squares between the kings, and it is your move. Who has the opposition?",
             ("You do. An even gap means the side to move has it.", True,

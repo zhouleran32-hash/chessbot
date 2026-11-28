@@ -108,7 +108,7 @@ GUIDES = {
             "d8=Q.",
             "Bxd8 takes the new queen.",
             "Kxd8. King and bishop against a lone king cannot force mate.",
-        )),),
+        ), allow_insufficient_material=True),),
         ("d8=Q loses the pawn. Bd4 leaves the bishop on a5 still watching d8. A defending king already in front of the pawn is a different ending.",),
         (check("diagonal", "You are a pawn up with same-colored bishops. The enemy bishop holds the queening square, and the enemy king is not in front of the pawn. What wins?",
             ("Put your bishop on the defender's diagonal so that bishop has to let go.", True,

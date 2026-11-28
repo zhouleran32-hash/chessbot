@@ -48,8 +48,11 @@ def section(title, body):
     return {"title": title, "body": " ".join(body.split())}
 
 
-def example(title, fen, moves, notes):
-    return {"title": title, "fen": fen, "moves": tuple(moves), "notes": tuple(notes)}
+def example(title, fen, moves, notes, *, allow_insufficient_material: bool = False):
+    spec = {"title": title, "fen": fen, "moves": tuple(moves), "notes": tuple(notes)}
+    if allow_insufficient_material:
+        spec["allow_insufficient_material"] = True
+    return spec
 
 
 def check(check_id, prompt, *options):

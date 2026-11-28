@@ -32,7 +32,7 @@ class StudyFrame:
     arrow: tuple[str, str] | None = None
 
 
-def example_frames(example: dict) -> tuple[StudyFrame, ...]:
+def example_frames(example: dict, *, allow_insufficient_material: bool | None = None) -> tuple[StudyFrame, ...]:
     """Validate every move and align its explanation with the resulting board."""
     board = chess.Board(example["fen"])
     if not board.is_valid():
@@ -40,10 +40,15 @@ def example_frames(example: dict) -> tuple[StudyFrame, ...]:
     moves, notes = example["moves"], example["notes"]
     if len(notes) != len(moves) + 1 or any(not isinstance(note, str) or not note.strip() for note in notes):
         raise ValueError("A worked example needs a starting note and one explanation for every move.")
+    allow_draw = (
+        bool(example.get("allow_insufficient_material", False))
+        if allow_insufficient_material is None
+        else allow_insufficient_material
+    )
     frames = [StudyFrame(board.fen(), notes[0], "Starting position")]
     for index, notation in enumerate(moves, start=1):
         ended = board.is_checkmate() or board.is_stalemate() or (
-            board.is_game_over() and not board.is_insufficient_material()
+            board.is_game_over() and not (allow_draw and board.is_insufficient_material())
         )
         if ended:
             raise ValueError(f"The game already ended before worked-example step {index}.")

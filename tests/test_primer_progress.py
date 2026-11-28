@@ -19,14 +19,14 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(progress.passed("check"), set())
         progress.record("check", "board", True)
         progress.record("check", "concept:safety", True)
-        reopened = LearningProgress(self.path, "lawrence-zhou")
+        reopened = LearningProgress(self.path, "player")
         self.assertEqual(reopened.passed("check"), {"board", "concept:safety"})
         self.assertEqual(LearningProgress(self.path, "other-player").passed("check"), set())
 
     def test_bookmark_is_per_player_and_persistent(self):
         progress = LearningProgress(self.path, "player")
         progress.bookmark("rook")
-        self.assertEqual(LearningProgress(self.path, "lawrence-zhou").last_lesson(), "rook")
+        self.assertEqual(LearningProgress(self.path, "player").last_lesson(), "rook")
         self.assertIsNone(LearningProgress(self.path, "other-player").last_lesson())
 
 

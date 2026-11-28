@@ -4,6 +4,8 @@ The dark study-room interface adds main-screen game loading, responsive boards,
 compact lesson navigation, and coaching beside the position. See
 [`UI_UPDATE.md`](UI_UPDATE.md) for the interface changes and GitHub references.
 
+First board is a separate 16-level path alongside **Today**. Each level shows a board and one sentence, then a move or a question. Three short lines appear after the answer. The Soviet Chess Primer and Silman's endgame course keep their full study guides, introductory diagrams, and interactive worked examples accessible inside a toggleable study-notes panel on each lesson board.
+
 A Streamlit chess coaching dashboard combining Chess.com games, python-chess
 and Stockfish analysis, and principles retrieved from uploaded chess book PDFs
 using ChromaDB.
@@ -21,7 +23,8 @@ ChessBot/
 ├── core/
 │   ├── __init__.py
 │   ├── config.py       # Environment and local storage settings
-│   ├── chess_client.py # Public Chess.com API client
+│   ├── chess_client.py # Public Chess.com API client and custom PGN parser
+│   ├── game_cache.py   # Persistent SQLite cache for Stockfish reviews
 │   ├── analyzer.py     # Stockfish blunder analysis and mock fallback
 │   ├── coach.py        # Model feedback and weekly practice plans
 │   ├── rag_engine.py   # PDF ingestion, semantic retrieval, and seed advice
@@ -249,18 +252,21 @@ reviews so subsequent coaching uses the updated library. A PDF with no usable
 explanatory text displays a message instead of claiming successful indexing.
 
 Analyses, AI reviews, and the practice plan are cached in Streamlit session
-state. Changing the selected blunder or revisiting a game reuses prior work.
+state, and completed Stockfish game reviews (`Key mistakes`, `Every move`, and
+`Stockfish analysis`) persist on disk in `data/cache/games.sqlite3` so
+reopening a game reuses prior engine work.
 Failures expose a **Retry** button and are not automatically repeated on every
-rerun. Fetching another player's games resets that player's review history.
-Reloading into a new session loses game/review history; book files, Chroma, and
-Primer study progress remain on disk. SQLite caching of games is reserved for
-a later feature.
+rerun. Fetching another player's games resets that player's session review
+history. You can also paste any custom PGN directly into Game Review without
+fetching from Chess.com.
 
 ## Configuration
 
 `core.config.load_config()` reads the project-root `.env` file. Existing
 environment variables take precedence. The project can start without credentials;
-the default username and API key are empty, and the default engine is `stockfish`.
+the default username and API key are empty, `OPENAI_MODEL` defaults to `gpt-4o`,
+and the default engine is `stockfish` (automatically probing standard Homebrew
+and system install paths if not on `PATH`).
 
 Storage paths are absolute paths based on the project folder, so they do not
 depend on the current working directory:
@@ -269,7 +275,7 @@ depend on the current working directory:
 - Book PDFs: `data/books/`
 - ChromaDB vector store: `data/chroma/`
 
-The SQLite game cache will be created when caching is implemented. The RAG engine
+The SQLite game cache is created when real Stockfish analyses are saved. The RAG engine
 creates the persistent Chroma store when accessed. Local data and `.env` are
 excluded from version control.
 

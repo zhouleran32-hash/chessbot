@@ -14,6 +14,7 @@ from core.chess_client import (
     ChessDotComTimeoutError,
     RateLimitError,
     UserNotFoundError,
+    parse_pgn_game,
 )
 
 
@@ -328,6 +329,20 @@ class RequestErrorTests(unittest.TestCase):
             get.return_value = item
             with self.subTest(body=item.content), self.assertRaises(ChessDotComError):
                 ChessDotComClient().get_monthly_games("alice", 2024, 1)
+
+
+class CustomPgnTests(unittest.TestCase):
+    def test_parses_valid_pgn_for_either_side_and_rejects_bad_input(self):
+        pgn = '[White "Alice"]\n[Black "Bob"]\n[WhiteElo "1200"]\n[Date "2026.10.20"]\n[Result "0-1"]\n\n1. e4 e5 2. Qh5 Nc6 0-1'
+        parsed = parse_pgn_game(pgn, "black")
+        self.assertTrue(parsed["game_url"].startswith("pgn:"))
+        self.assertEqual(parsed["user_color"], "black")
+        self.assertEqual(parsed["result"], "win")
+        self.assertEqual(parsed["white_rating"], 1200)
+        self.assertIsNone(parsed["black_rating"])
+        for bad in ("", "not a pgn", "1. e4 e5 2. Bh6 *", '[Event "Empty"]\n\n*'):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                parse_pgn_game(bad, "white")
 
 
 if __name__ == "__main__":

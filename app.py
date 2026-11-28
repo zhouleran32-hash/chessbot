@@ -4,6 +4,7 @@ import hashlib
 import io
 import os
 from pathlib import Path
+import sqlite3
 import time
 from datetime import datetime
 
@@ -14,10 +15,13 @@ import streamlit as st
 
 from core.analyzer import EngineUnavailableError, GameAnalysisError, GameAnalyzer
 from core.board_widget import board_state, chess_board
-from core.chess_client import ChessDotComClient, ChessDotComError
+from core.chess_client import ChessDotComClient, ChessDotComError, parse_pgn_game
 from core.coach import ChessCoach, CoachingError
 from core.config import load_config
 from core.continuation import continuation_steps, explain_recommendation
+from core.game_cache import GameAnalysisCache
+from core.path_style import path_styles
+from core.path_ui import render_path
 from core.primer_ui import render_primer
 from core.silman_ui import render_silman
 from core.rag_engine import ChessBookKnowledgeBase, KnowledgeBaseError
@@ -25,7 +29,8 @@ from core.ratings import RATING_INTERVAL, choose_rating_category, refresh_rating
 from core.move_quality import classify_move
 from core.review_ui import render_move_review
 from core.stockfish_ui import render_stockfish_review
-from core.ui import study_room_styles
+from core.today_ui import open_saved_lesson, render_today
+from core.ui import quality_badge_html, study_room_styles
 
 
 def _retry_cached(cache_name: str, key) -> None:
@@ -35,6 +40,61 @@ def _retry_cached(cache_name: str, key) -> None:
 
 def _retry_detailed_analysis(game_url: str) -> None:
     st.session_state.analyses[game_url].pop("detailed_error", None)
+
+
+def _analysis_cache(config) -> GameAnalysisCache | None:
+    try:
+        return GameAnalysisCache(config.sqlite_path)
+    except (OSError, sqlite3.Error):
+        return None
+
+
+def _serialize_record(record: dict) -> dict:
+    payload = {k: v for k, v in record.items() if k != "continuations"}
+    continuations = record.get("continuations")
+    if isinstance(continuations, dict) and continuations:
+        payload["continuations_list"] = [[list(key), value] for key, value in continuations.items()]
+    return payload
+
+
+def _deserialize_record(data: dict) -> dict:
+    record = {k: v for k, v in data.items() if k != "continuations_list"}
+    items = data.get("continuations_list")
+    if isinstance(items, list):
+        record["continuations"] = {tuple(key): value for key, value in items if isinstance(key, list)}
+    else:
+        record.setdefault("continuations", {})
+    return record
+
+
+def _load_custom_pgn(pgn_text: str, color: str) -> bool:
+    st.session_state.pgn_error = None
+    try:
+        custom_game = parse_pgn_game(pgn_text, color)
+    except ValueError as error:
+        st.session_state.pgn_error = str(error)
+        return False
+    games = [item for item in st.session_state.games if item["game_url"] != custom_game["game_url"]]
+    st.session_state.games = [custom_game, *games]
+    st.session_state.selected_game = custom_game["game_url"]
+    return True
+
+
+def _custom_pgn_loader(key_prefix: str) -> None:
+    with st.expander("Or paste a PGN", expanded=False):
+        pgn_text = st.text_area(
+            "PGN", key=f"{key_prefix}_pgn_text", height=120,
+            placeholder='[White "You"]\n[Black "Opponent"]\n\n1. e4 e5 2. Nf3 Nc6 *',
+        )
+        color = st.radio(
+            "You played", ["white", "black"], horizontal=True,
+            format_func=str.title, key=f"{key_prefix}_pgn_color",
+        )
+        if st.button("Review PGN", key=f"{key_prefix}_load_pgn", icon=":material/upload_file:"):
+            if _load_custom_pgn(pgn_text, color):
+                st.rerun()
+        if st.session_state.get("pgn_error"):
+            st.error(st.session_state.pgn_error)
 
 
 def _initialize_session(config) -> None:
@@ -100,6 +160,14 @@ def _start_review(select_latest: bool) -> None:
     _fetch_games(username, select_latest=select_latest)
 
 
+def _open_today() -> None:
+    st.session_state.main_section = "Today"
+
+
+def _open_path() -> None:
+    st.session_state.main_section = "First board"
+
+
 def _open_primer() -> None:
     st.session_state.main_section = "The Soviet Chess Primer"
 
@@ -109,12 +177,11 @@ def _open_silman() -> None:
 
 
 def _welcome(config) -> None:
-    review, primer = st.columns([1.3, 1], gap="medium")
+    review, primer = st.columns([1.25, 1], gap="large")
     with review:
         with st.container(border=True, key="welcome_review"):
-            st.caption("01 / REVIEW YOUR GAMES")
-            st.subheader("Find your next better move.")
-            st.write("Bring in a recent game. Explore the moments that mattered and take one useful habit to your next game.")
+            st.subheader("Analyze a game")
+            st.write("Fetch your recent Chess.com games or paste any PGN to inspect every move with Stockfish.")
             with st.form("welcome_games_form", border=False):
                 st.text_input(
                     "Chess.com player", value=st.session_state.get("username", config.chess_com_username),
@@ -130,25 +197,33 @@ def _welcome(config) -> None:
                 st.error(st.session_state.fetch_error)
             elif st.session_state.loaded_username:
                 st.info("No completed games were found. Try another player or return after playing a game.")
-            st.caption("Load a game → explore a mistake → build a better habit")
+            _custom_pgn_loader("welcome")
     with primer:
         with st.container(border=True, key="welcome_primer"):
-            st.caption("02 / LEARN ONE IDEA")
-            st.subheader("Build your chess intuition.")
+            st.subheader("Structured study")
             st.image(
                 chess.svg.board(
                     chess.Board(), size=260, coordinates=False,
-                    colors={"square light": "#E6E4D5", "square dark": "#73866B"},
+                    colors={"square light": "#F0D9B5", "square dark": "#B58863"},
                 ),
                 width="stretch", alt="Starting chess position, previewing the lesson boards",
             )
-            st.write("Work through the Primer, or start Silman's endgame course with the beginner mating methods.")
+            st.markdown("- **First board**: 16 step-by-step essentials\n- **The Soviet Chess Primer**: 367 board lessons\n- **Endgame course**: Silman parts 1–9")
             if config.review_only:
-                st.button("Open the Primer", key="start_primer", width="stretch", icon=":material/menu_book:", on_click=_open_primer)
-                st.button("Open endgames", key="start_silman", width="stretch", icon=":material/school:", on_click=_open_silman)
+                c1, c2 = st.columns(2, gap="small")
+                c1.button(
+                    "Today", key="start_today", type="primary", width="stretch",
+                    icon=":material/chess_pawn:", on_click=_open_today,
+                )
+                c2.button(
+                    "First board", key="start_path", width="stretch",
+                    on_click=_open_path,
+                )
+                c3, c4 = st.columns(2, gap="small")
+                c3.button("Primer", key="start_primer", width="stretch", icon=":material/menu_book:", on_click=_open_primer)
+                c4.button("Endgames", key="start_silman", width="stretch", icon=":material/school:", on_click=_open_silman)
             else:
-                st.caption("Open The Soviet Chess Primer or Silman's endgame course in the tabs above.")
-            st.caption("Primer chapters 1–10 + appendix · Silman parts 1–9 · progress saved")
+                st.caption("Open Today, First board, the Primer, or Endgames from the tabs above.")
 
 
 def _book_uploader(config) -> None:
@@ -282,15 +357,16 @@ def _sidebar(config) -> tuple[dict, bool, str, str | None]:
         anthropic_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
         anthropic_model = os.getenv("ANTHROPIC_MODEL", "").strip()
         use_anthropic = not config.openai_api_key and anthropic_key and anthropic_model
+        openai_label = f"OpenAI · {'GPT-4o' if config.openai_model == 'gpt-4o' else config.openai_model}"
         if config.review_only:
-            provider = "Anthropic" if use_anthropic else "OpenAI · GPT-4o"
+            provider = "Anthropic" if use_anthropic else openai_label
         else:
             st.subheader("Your chess library")
             _book_uploader(config)
             st.caption("Book indexing and semantic search use OPENAI_API_KEY. Until a book is indexed, beginner principles are available for free.")
             st.subheader("AI coach")
             provider = st.selectbox(
-                "Coach provider", ["OpenAI · GPT-4o", "Anthropic"], key="coach_provider",
+                "Coach provider", [openai_label, "Anthropic"], key="coach_provider",
                 index=1 if use_anthropic else 0, filter_mode=None,
             )
         ready = bool(config.openai_api_key) if provider.startswith("OpenAI") else bool(anthropic_key and anthropic_model)
@@ -326,7 +402,23 @@ def _analyze(game: dict, config, status: dict, allow_mock: bool, *, detailed: bo
     if not status["ready"] and not allow_mock:
         st.info("Set STOCKFISH_PATH or enable mock analysis in the sidebar to review this game.")
         return None
+    cache = _analysis_cache(config) if status["ready"] else None
     if record is None or (detailed and "moves" not in record and not record.get("error") and not record.get("detailed_error")):
+        cached = None
+        if cache is not None:
+            try:
+                cached = cache.get("every_move", game["game_url"], signature)
+                if cached is None and not detailed:
+                    cached = cache.get("quick", game["game_url"], signature)
+            except (OSError, sqlite3.Error):
+                cached = None
+        if cached is not None:
+            restored = _deserialize_record(cached)
+            if record and record.get("continuations"):
+                restored["continuations"] = {**restored.get("continuations", {}), **record["continuations"]}
+            st.session_state.analyses[game["game_url"]] = restored
+            st.session_state.weekly_plan = None
+            return restored
         progress = st.progress(0.0, text="Preparing your game…")
 
         def update(done: int, total: int) -> None:
@@ -356,6 +448,11 @@ def _analyze(game: dict, config, status: dict, allow_mock: bool, *, detailed: bo
             if detailed:
                 record["moves"] = moves
             st.session_state.weekly_plan = None
+            if cache is not None and not is_mock:
+                try:
+                    cache.put("every_move" if detailed else "quick", game["game_url"], signature, _serialize_record(record))
+                except (OSError, sqlite3.Error):
+                    pass
         except (GameAnalysisError, ValueError) as error:
             if detailed and record is not None:
                 record = {**record, "detailed_error": str(error)}
@@ -411,6 +508,15 @@ def _stockfish_review(game: dict, config, status: dict) -> None:
     if record and record["signature"] != signature:
         record = None
         cache.pop(game["game_url"], None)
+    disk_cache = _analysis_cache(config)
+    if record is None and disk_cache is not None:
+        try:
+            cached = disk_cache.get("stockfish", game["game_url"], signature)
+        except (OSError, sqlite3.Error):
+            cached = None
+        if cached is not None:
+            record = cached
+            cache[game["game_url"]] = record
     if record is None:
         st.write("Search every move you played, compare up to three options, and keep longer lines to replay. "
                  "Allow roughly two seconds per move you played. Results stay ready while you explore.")
@@ -425,6 +531,11 @@ def _stockfish_review(game: dict, config, status: dict) -> None:
             with GameAnalyzer(config.stockfish_path, time_limit=1.0) as analyzer:
                 moves = analyzer.review_game(game["pgn"], game["user_color"], engine_details=True, progress_callback=update)
             record = {"signature": signature, "moves": moves}
+            if disk_cache is not None:
+                try:
+                    disk_cache.put("stockfish", game["game_url"], signature, record)
+                except (OSError, sqlite3.Error):
+                    pass
         except (GameAnalysisError, ValueError) as error:
             # A failed rerun must not discard a completed report.
             record = {**(record or {"signature": signature}), "error": str(error)}
@@ -444,7 +555,7 @@ def _retry_continuation(game_url: str, key: tuple) -> None:
     st.session_state.analyses[game_url].get("continuations", {}).pop(key, None)
 
 
-def _continuation_details(record: dict, blunder: dict, config) -> dict:
+def _continuation_details(record: dict, blunder: dict, config, game_url: str | None = None) -> dict:
     """Reuse matching full-review evidence or analyze only this selected position."""
     if record["is_mock"]:
         return {}
@@ -461,6 +572,12 @@ def _continuation_details(record: dict, blunder: dict, config) -> dict:
                     with GameAnalyzer(config.stockfish_path, time_limit=0.5) as analyzer:
                         analysis = analyzer.review_move(*key)
                 cache[key] = {"analysis": analysis}
+                if game_url and (disk_cache := _analysis_cache(config)) is not None:
+                    try:
+                        kind = "every_move" if "moves" in record else "quick"
+                        disk_cache.put(kind, game_url, record["signature"], _serialize_record(record))
+                    except (OSError, sqlite3.Error):
+                        pass
             except (GameAnalysisError, ValueError) as error:
                 cache[key] = {"error": str(error)}
     return cache[key]
@@ -491,10 +608,15 @@ def _coaching(game: dict, record: dict, index: int, config, provider: str, anthr
                     from anthropic import Anthropic
                     client = Anthropic(api_key=api_key, max_retries=0, timeout=30)
                 with client:
-                    coach = ChessCoach(client, st.session_state.knowledge_base, model="gpt-4o" if is_openai else anthropic_model)
+                    coach = ChessCoach(
+                        client, st.session_state.knowledge_base,
+                        model=config.openai_model if is_openai else anthropic_model,
+                    )
                     review = coach.review_blunder(
                         fen=blunder["fen_before"], played_move=blunder["played_move"],
                         best_move=blunder["best_move"], eval_drop=blunder["eval_drop"], user_rating=rating,
+                        best_pv=analysis.get("best_pv") if analysis else None,
+                        reply_pv=analysis.get("reply_pv") if analysis else None,
                     )
             cached = {"text": review}
         except CoachingError as error:
@@ -563,7 +685,10 @@ def _game_review(config, status: dict, allow_mock: bool, provider: str, anthropi
         _welcome(config)
         return
     st.subheader("Recent games")
-    st.caption(f"The latest finished games for {st.session_state.loaded_username}. Results are from your side of the board.")
+    if st.session_state.loaded_username:
+        st.caption(f"The latest finished games for {st.session_state.loaded_username}. Results are from your side of the board.")
+    else:
+        st.caption("Games loaded in this session. Results are from your side of the board.")
     recent_games = [
         {"White": f"{game['white_username']} ({game['white_rating'] or '—'})",
          "Black": f"{game['black_username']} ({game['black_rating'] or '—'})",
@@ -575,6 +700,7 @@ def _game_review(config, status: dict, allow_mock: bool, provider: str, anthropi
             st.dataframe(recent_games, hide_index=True, width="stretch", height=210)
     else:
         st.dataframe(recent_games, hide_index=True, width="stretch", height="auto")
+    _custom_pgn_loader("review")
     by_url = {game["game_url"]: game for game in games}
     selected = st.selectbox("Choose a game", list(by_url), index=None, key="selected_game", format_func=lambda url: _game_label(by_url[url]), placeholder="Select a game to start your review", filter_mode=None)
     if selected is None:
@@ -634,7 +760,7 @@ def _game_review(config, status: dict, allow_mock: bool, provider: str, anthropi
             filter_mode=None,
         )
     blunder = blunders[number - 1]
-    details = _continuation_details(record, blunder, config)
+    details = _continuation_details(record, blunder, config, game["game_url"])
     analysis = details.get("analysis")
     line_token = (record["signature"], _continuation_key(blunder))
     if st.session_state.get("quick_line_for") != line_token:
@@ -712,10 +838,12 @@ def _game_review(config, status: dict, allow_mock: bool, provider: str, anthropi
     with coach_column:
         with st.container(border=True):
             st.markdown(f"#### Mistake {number} of {len(blunders)}")
+            severity_label = "Blunder" if blunder["eval_drop"] >= 3 else "Mistake"
+            severity_color, severity_bg = ("#B91C1C", "#FEF2F2") if blunder["eval_drop"] >= 3 else ("#C2410C", "#FFF7ED")
+            st.html(quality_badge_html(f"{severity_label} · −{blunder['eval_drop']:.2f} pawns", severity_color, bg=severity_bg))
             played, best = st.columns(2)
             played.metric("You played", blunder["played_move"])
             best.metric("Suggested move" if record["is_mock"] else "Best move", blunder["best_move"])
-            st.caption(f"Lost {blunder['eval_drop']:.2f} pawns")
             if not teaching:
                 st.info(f"Exploring {shown['label']}. Feedback below explains mistake {number}.")
                 st.button(
@@ -747,7 +875,9 @@ def _improvement_plan() -> None:
     records = [record for record in st.session_state.analyses.values() if not record.get("error")]
     st.caption(f"Based on {len(records)} game{'s' if len(records) != 1 else ''} analyzed in this session. Each game counts once.")
     if st.button("Generate My Weekly Improvement Plan", type="primary", disabled=not records, icon=":material/event_note:"):
-        st.session_state.weekly_plan = ChessCoach.generate_weekly_plan(records)
+        st.session_state.weekly_plan = ChessCoach.generate_weekly_plan(
+            records, user_rating=int(st.session_state.get("user_rating", 700)),
+        )
     if not records:
         st.info("Review a game first, then come back for three focused practice exercises.")
         return
@@ -765,34 +895,61 @@ def _improvement_plan() -> None:
             st.caption(item["reason"])
             st.write(item["practice"])
             st.markdown(f"**Before you move:** {item['mental_check']}")
+            if item.get("lesson_id"):
+                st.button(
+                    "Open this board", key=f"plan-open-{item['category']}",
+                    on_click=open_saved_lesson, args=(item["lesson_course"], item["lesson_id"]),
+                )
+
+
+def _apply_nav() -> None:
+    """Switch the menu before the radio widget is created."""
+    target = st.session_state.pop("nav_target", None)
+    if target:
+        st.session_state.main_section = target
 
 
 def main() -> None:
     st.set_page_config(page_title="ChessBot · Your chess coach", page_icon=":material/chess_pawn:", layout="wide")
+    _apply_nav()
     study_room_styles()
+    path_styles()
     config = load_config()
     _initialize_session(config)
     status, allow_mock, provider, anthropic_model = _sidebar(config)
     with st.container(key="study_header"):
-        st.caption("THE STUDY ROOM / CHESSBOT")
-        st.title("ChessBot")
+        head_left, head_right = st.columns([3, 2], vertical_alignment="bottom")
+        head_left.title("ChessBot")
+        if config.review_only:
+            rating = st.session_state.user_rating
+            level = "beginner focus" if rating < 1000 else "current level"
+            source = st.session_state.get("rating_source")
+            rating_label = (("saved " if source["stale"] else "") + source["category"]) if source else "manual coaching level"
+            head_right.html(
+                f'<div style="display:flex;justify-content:flex-end;padding-bottom:0.55rem;">'
+                f'<span class="cc-rating-pill"><span class="cc-rating-dot"></span>{rating} {rating_label} · {level}</span>'
+                f'</div>'
+            )
     if config.review_only:
-        rating = st.session_state.user_rating
-        level = "beginner explanations" if rating < 1000 else "your current level"
-        st.write("A clearer plan for your next move.")
-        source = st.session_state.get("rating_source")
-        rating_label = (("saved " if source["stale"] else "") + source["category"]) if source else "manual coaching level"
-        st.badge(f"{rating} {rating_label} · {level}", icon=":material/school:", color="green")
         with st.container(key="primary_navigation"):
             section = st.radio(
-                "Open", ["Your games", "The Soviet Chess Primer", "Silman's endgame course"], horizontal=True,
+                "Open", ["Today", "Your games", "First board", "The Soviet Chess Primer", "Silman's endgame course"],
+                horizontal=True,
                 format_func=lambda value: {
+                    "Today": "Today",
                     "Your games": "Your games",
+                    "First board": "First board",
                     "The Soviet Chess Primer": "Learn chess",
                     "Silman's endgame course": "Endgames",
                 }[value],
                 key="main_section", label_visibility="collapsed",
             )
+        if section == "Today":
+            render_today(config)
+            return
+        if section == "First board":
+            render_path(config)
+            return
         if section == "The Soviet Chess Primer":
             render_primer(config)
             return
@@ -802,13 +959,17 @@ def main() -> None:
         _game_review(config, status, allow_mock, provider, anthropic_model)
         return
     st.write("Understand the move. Learn the principle. Play with a plan.")
-    review_tab, plan_tab, primer_tab, silman_tab = st.tabs(
-        ["Game review", "Improvement plan", "The Soviet Chess Primer", "Silman's endgame course"]
+    today_tab, review_tab, plan_tab, path_tab, primer_tab, silman_tab = st.tabs(
+        ["Today", "Game review", "Improvement plan", "First board", "The Soviet Chess Primer", "Silman's endgame course"]
     )
+    with today_tab:
+        render_today(config)
     with review_tab:
         _game_review(config, status, allow_mock, provider, anthropic_model)
     with plan_tab:
         _improvement_plan()
+    with path_tab:
+        render_path(config)
     with primer_tab:
         render_primer(config)
     with silman_tab:

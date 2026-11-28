@@ -117,7 +117,7 @@ GUIDES = {
             "Kf3 outflanks. A file is now between the kings.",
             "Kg7.",
             "Kg3. The king has reached the kingside.",
-        )),),
+        ), allow_insufficient_material=True),),
         ("Kb2 and Kb1. Black plays Kb8 and keeps the opposition.",),
         (check("flank", "The enemy king is on a8 and yours is on a1. You need to reach the kingside. What comes first?",
             ("Ka2, so you have the opposition.", True,

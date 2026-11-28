@@ -9,7 +9,8 @@ import streamlit as st
 from core.board_widget import board_state, chess_board
 from core.coach import ChessCoach
 from core.continuation import continuation_steps
-from core.move_quality import QUALITY_ORDER
+from core.move_quality import QUALITY_COLORS, QUALITY_ORDER
+from core.ui import quality_badge_html
 
 
 VIEWS = ["Before your move", "After your move", "Best continuation", "Reply to your move"]
@@ -75,6 +76,16 @@ def render_move_review(game: dict, record: dict, user_rating: int) -> None:
     if not record["is_mock"]:
         labels = {move["classification"]["key"]: move["classification"]["label"] for move in moves}
         st.caption(" · ".join(f"{labels[key]}: {counts[key]}" for key in QUALITY_ORDER if counts[key]))
+        if len(moves) > 1:
+            chart_rows = [
+                {
+                    "Ply": move["ply"],
+                    "Advantage (pawns)": round(max(-10.0, min(10.0, move["eval_after_cp"] / 100.0)), 2),
+                }
+                for move in moves
+            ]
+            st.caption("Evaluation trend from your side (pawns, clamped to ±10)")
+            st.line_chart(chart_rows, x="Ply", y="Advantage (pawns)", height=150)
 
     plies = [move["ply"] for move in moves]
     by_ply = {move["ply"]: move for move in moves}
@@ -156,7 +167,21 @@ def render_move_review(game: dict, record: dict, user_rating: int) -> None:
         st.caption("Engine lines are possibilities found within this search, not a claim that every reply is forced.")
     with explanation_column:
         with st.container(border=True):
-            st.markdown(f"#### {_move_label(move)}")
+            badge_key = move["classification"]["key"]
+            pill_styles = {
+                "brilliant": ("#0F766E", "#F0FDFA"),
+                "great": ("#1D4ED8", "#EFF6FF"),
+                "best": ("#2E6B12", "#EEF6E6"),
+                "excellent": ("#4D7C0F", "#F7FEE7"),
+                "good": ("#475569", "#F8FAFC"),
+                "inaccuracy": ("#9A5B00", "#FEFCE8"),
+                "mistake": ("#C2410C", "#FFF7ED"),
+                "blunder": ("#B91C1C", "#FEF2F2"),
+                "forced": ("#6D28D9", "#F5F3FF"),
+            }
+            badge_color, badge_bg = pill_styles.get(badge_key, (QUALITY_COLORS.get(badge_key, "#475569"), "#F7F6F3"))
+            st.markdown(f"#### {move['move_number']}{'.' if move['color'] == 'white' else '...'} {move['played_move']}")
+            st.html(quality_badge_html(move["classification"]["label"], badge_color, bg=badge_bg))
             current, best = st.columns(2)
             current.metric("You played", move["played_move"])
             best.metric("Engine's choice", move["best_move"])

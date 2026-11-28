@@ -16,6 +16,7 @@ class Settings:
     """Application settings with local storage defaults and optional credentials."""
 
     openai_api_key: str = field(default="", repr=False)
+    openai_model: str = "gpt-4o"
     stockfish_path: str = "stockfish"
     chess_com_username: str = ""
     user_rating: int = 700
@@ -40,6 +41,7 @@ def load_config() -> Settings:
         rating = 700
     return Settings(
         openai_api_key=os.getenv("OPENAI_API_KEY", ""),
+        openai_model=os.getenv("OPENAI_MODEL", "").strip() or "gpt-4o",
         stockfish_path=os.getenv("STOCKFISH_PATH", "").strip() or "stockfish",
         chess_com_username=os.getenv("CHESS_COM_USERNAME", "").strip(),
         user_rating=rating,
